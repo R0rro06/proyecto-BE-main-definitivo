@@ -1,12 +1,13 @@
 """Rutas públicas, de aprendizaje y administración."""
 from django.contrib import admin
 from django.conf import settings
-from django.urls import path
+from django.urls import include, path
 from django.views.generic.base import RedirectView
 
 from APP import views
 
 urlpatterns = [
+    path('api/', include('APP.api_urls')),
     path(
         'favicon.ico',
         RedirectView.as_view(url=f'{settings.STATIC_URL}APP/favicon.svg', permanent=True),

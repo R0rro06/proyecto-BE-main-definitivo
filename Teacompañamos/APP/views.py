@@ -14,6 +14,9 @@ from django.views.decorators.http import require_POST
 from django.views import View
 from django.views.generic import ListView, CreateView, UpdateView, DeleteView, TemplateView
 from urllib.parse import urlencode
+from rest_framework import status
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
 
 from . import forms
 from .accounts import (
@@ -21,10 +24,56 @@ from .accounts import (
 )
 from .login_bloq import attempt_key, blocked_message, clear_failures, record_failure, retry_after
 from .models import Leccion, Modulo, Perfil, Progreso, Rol, Usuario
+from .serializers import ModuloSerializer
 
 
 TIPOS_ACCESO = dict((*forms.TIPOS_USUARIO, ('administrador', 'Administrador')))
 COOKIE_MAX_AGE = 180 * 24 * 60 * 60
+
+
+@api_view(['GET', 'POST'])
+def api_modulo_lista(request):
+    """Lista módulos o crea uno nuevo."""
+    if request.method == 'GET':
+        modulos = Modulo.objects.all().order_by('orden')
+        serializer = ModuloSerializer(modulos, many=True)
+        return Response(serializer.data)
+
+    serializer = ModuloSerializer(data=request.data)
+    if serializer.is_valid():
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+def api_modulo_detalle(request, pk):
+    """Consulta, actualiza o elimina un módulo."""
+    modulo = get_object_or_404(Modulo, pk=pk)
+
+    if request.method == 'GET':
+        return Response(ModuloSerializer(modulo).data)
+
+    if request.method in ('PUT', 'PATCH'):
+        serializer = ModuloSerializer(
+            modulo,
+            data=request.data,
+            partial=(request.method == 'PATCH'),
+        )
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    # Leccion.modulo usa DO_NOTHING; evita un error de integridad al borrar.
+    if modulo.leccion_set.exists():
+        return Response(
+            {'error': 'No se puede eliminar un módulo que tiene lecciones asociadas.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    modulo.delete()
+    return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 def _safe_destination(request, fallback='dashboard'):
