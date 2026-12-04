@@ -48,6 +48,14 @@
                     {% if perms.APP.add_rol %}<a class="button" href="{% url 'rol_form' %}">Crear rol</a>{% endif %}
                 </div>
             </section>{% endif %}
+
+            {% if is_primary_admin %}<section class="management-card" aria-labelledby="api-heading">
+                <h2 id="api-heading">API REST</h2>
+                <p>Accede a los recursos REST de módulos, roles, usuarios, perfiles y lecciones.</p>
+                <div class="actions">
+                    <a class="button button-primary" href="{% url 'api_raiz' %}">Abrir API REST</a>
+                </div>
+            </section>{% endif %}
         </div>
     </main>
     {% include 'APP/learning/_cookies.html' %}

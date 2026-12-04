@@ -62,6 +62,14 @@ Para dar de alta esa cuenta en una instalación nueva, usa una contraseña segur
 ..\.venv\Scripts\python.exe manage.py createsuperuser --username admin
 ```
 
+Para cambiar la contraseña de una cuenta `admin` existente, ejecuta:
+
+```powershell
+..\.venv\Scripts\python.exe manage.py changepassword admin
+```
+
+Ingresa la contraseña en la terminal cuando Django la solicite; no la guardes en este README ni en el repositorio.
+
 El acceso a `/admin/` también está restringido a la cuenta principal `admin`. Ese apartado muestra únicamente **Usuarios, Roles y Perfiles**. Permite crear, consultar, modificar y borrar usuarios y perfiles; al borrar un perfil, también se borran sus avances asociados. El usuario de un perfil existente no se puede cambiar para evitar reasignar el progreso a otra cuenta. El perfil de la cuenta principal no se puede modificar directamente, pero se elimina junto con la cuenta si esta se borra. Los roles asignados o con código reservado no se pueden borrar. Los módulos y las lecciones se administran desde `/panel_administracion/`. El acceso administrativo existente en la base del proyecto debe conservarse al instalar una copia; no se documentan contraseñas aquí.
 
 Tras cinco accesos fallidos se bloquean los nuevos intentos durante un minuto. El acceso normal cuenta fallos por usuario e IP; los dos formularios de acceso del administrador comparten el mismo contador por IP. Los contadores se guardan en `login_attempt` dentro de MySQL y se limpian al iniciar sesión correctamente.

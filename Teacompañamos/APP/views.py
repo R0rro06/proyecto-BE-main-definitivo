@@ -15,23 +15,51 @@ from django.views import View
 from django.views.generic import ListView, CreateView, UpdateView, DeleteView, TemplateView
 from urllib.parse import urlencode
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, permission_classes, renderer_classes
+from rest_framework.renderers import JSONRenderer, TemplateHTMLRenderer
 from rest_framework.response import Response
 
 from . import forms
 from .accounts import (
-    create_account, ensure_admin_learning_user, ensure_learning_user, is_primary_admin,
+    create_account, delete_account, ensure_admin_learning_user, ensure_learning_user,
+    is_primary_admin, update_account,
 )
 from .login_bloq import attempt_key, blocked_message, clear_failures, record_failure, retry_after
 from .models import Leccion, Modulo, Perfil, Progreso, Rol, Usuario
-from .serializers import ModuloSerializer
+from .serializers import (
+    LeccionSerializer,
+    ModuloSerializer,
+    PerfilSerializer,
+    RolSerializer,
+    UsuarioSerializer,
+)
+from .permissions import PrimaryAdminOnly
 
 
 TIPOS_ACCESO = dict((*forms.TIPOS_USUARIO, ('administrador', 'Administrador')))
 COOKIE_MAX_AGE = 180 * 24 * 60 * 60
 
 
+@api_view(['GET'])
+@permission_classes([PrimaryAdminOnly])
+@renderer_classes([TemplateHTMLRenderer, JSONRenderer])
+def api_raiz(request):
+    """Presenta enlaces navegables a los recursos administrables por la API."""
+    resources = [
+        {'name': 'Módulos', 'url': reverse('api_modulo_lista')},
+        {'name': 'Roles', 'url': reverse('api_rol_lista')},
+        {'name': 'Usuarios', 'url': reverse('api_usuario_lista')},
+        {'name': 'Perfiles', 'url': reverse('api_perfil_lista')},
+        {'name': 'Lecciones', 'url': reverse('api_leccion_lista')},
+    ]
+    return Response(
+        {'resources': resources},
+        template_name='APP/api_root.html',
+    )
+
+
 @api_view(['GET', 'POST'])
+@permission_classes([PrimaryAdminOnly])
 def api_modulo_lista(request):
     """Lista módulos o crea uno nuevo."""
     if request.method == 'GET':
@@ -47,6 +75,7 @@ def api_modulo_lista(request):
 
 
 @api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@permission_classes([PrimaryAdminOnly])
 def api_modulo_detalle(request, pk):
     """Consulta, actualiza o elimina un módulo."""
     modulo = get_object_or_404(Modulo, pk=pk)
@@ -73,6 +102,209 @@ def api_modulo_detalle(request, pk):
         )
 
     modulo.delete()
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([PrimaryAdminOnly])
+def api_rol_lista(request):
+    """Lista roles o crea uno nuevo."""
+    if request.method == 'GET':
+        roles = Rol.objects.all().order_by('nombre')
+        return Response(RolSerializer(roles, many=True).data)
+
+    serializer = RolSerializer(data=request.data)
+    if serializer.is_valid():
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@permission_classes([PrimaryAdminOnly])
+def api_rol_detalle(request, pk):
+    """Consulta, actualiza o elimina un rol."""
+    rol = get_object_or_404(Rol, pk=pk)
+
+    if request.method == 'GET':
+        return Response(RolSerializer(rol).data)
+
+    if request.method in ('PUT', 'PATCH'):
+        serializer = RolSerializer(
+            rol,
+            data=request.data,
+            partial=(request.method == 'PATCH'),
+        )
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    if rol.codigo or rol.perfil_set.exists():
+        return Response(
+            {'error': 'No se puede eliminar este rol mientras esté asignado a perfiles.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    rol.delete()
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([PrimaryAdminOnly])
+def api_usuario_lista(request):
+    """Lista usuarios o crea uno nuevo."""
+    if request.method == 'GET':
+        usuarios = Usuario.objects.all().order_by('username')
+        return Response(UsuarioSerializer(usuarios, many=True).data)
+
+    serializer = UsuarioSerializer(data=request.data)
+    if serializer.is_valid():
+        password = serializer.validated_data.pop('password', None)
+        if not password:
+            return Response(
+                {'password': ['Este campo es obligatorio al crear un usuario.']},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            with transaction.atomic():
+                usuario = Usuario(
+                    username=serializer.validated_data['username'],
+                    email=serializer.validated_data.get('email'),
+                )
+                create_account(usuario, password)
+        except IntegrityError:
+            return Response(
+                {'error': 'El usuario o correo ya está registrado.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(UsuarioSerializer(usuario).data, status=status.HTTP_201_CREATED)
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@permission_classes([PrimaryAdminOnly])
+def api_usuario_detalle(request, pk):
+    """Consulta, actualiza o elimina un usuario."""
+    usuario = get_object_or_404(Usuario, pk=pk)
+
+    if request.method == 'GET':
+        return Response(UsuarioSerializer(usuario).data)
+
+    if request.method in ('PUT', 'PATCH'):
+        serializer = UsuarioSerializer(
+            usuario,
+            data=request.data,
+            partial=(request.method == 'PATCH'),
+        )
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        password = serializer.validated_data.pop('password', None)
+        for field, value in serializer.validated_data.items():
+            setattr(usuario, field, value)
+
+        try:
+            with transaction.atomic():
+                if usuario.django_user is None:
+                    if password:
+                        create_account(usuario, password)
+                    else:
+                        usuario.save()
+                else:
+                    update_account(usuario, password)
+        except IntegrityError:
+            return Response(
+                {'error': 'El nombre de usuario o correo ya está registrado.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(UsuarioSerializer(usuario).data)
+
+    delete_account(usuario)
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([PrimaryAdminOnly])
+def api_perfil_lista(request):
+    """Lista perfiles o crea uno nuevo."""
+    if request.method == 'GET':
+        perfiles = Perfil.objects.select_related('usuario', 'rol').all().order_by('id')
+        return Response(PerfilSerializer(perfiles, many=True).data)
+
+    serializer = PerfilSerializer(data=request.data)
+    if serializer.is_valid():
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@permission_classes([PrimaryAdminOnly])
+def api_perfil_detalle(request, pk):
+    """Consulta, actualiza o elimina un perfil."""
+    perfil = get_object_or_404(Perfil.objects.select_related('usuario', 'rol'), pk=pk)
+
+    if request.method == 'GET':
+        return Response(PerfilSerializer(perfil).data)
+
+    if request.method in ('PUT', 'PATCH'):
+        serializer = PerfilSerializer(
+            perfil,
+            data=request.data,
+            partial=(request.method == 'PATCH'),
+        )
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    perfil.delete()
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([PrimaryAdminOnly])
+def api_leccion_lista(request):
+    """Lista lecciones o crea una nueva."""
+    if request.method == 'GET':
+        lecciones = Leccion.objects.select_related('modulo').all().order_by(
+            'modulo__orden', 'id',
+        )
+        return Response(LeccionSerializer(lecciones, many=True).data)
+
+    serializer = LeccionSerializer(data=request.data)
+    if serializer.is_valid():
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@permission_classes([PrimaryAdminOnly])
+def api_leccion_detalle(request, pk):
+    """Consulta, actualiza o elimina una lección."""
+    leccion = get_object_or_404(Leccion.objects.select_related('modulo'), pk=pk)
+
+    if request.method == 'GET':
+        return Response(LeccionSerializer(leccion).data)
+
+    if request.method in ('PUT', 'PATCH'):
+        serializer = LeccionSerializer(
+            leccion,
+            data=request.data,
+            partial=(request.method == 'PATCH'),
+        )
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    if leccion.progreso_set.exists():
+        return Response(
+            {'error': 'No se puede eliminar la lección mientras tenga progreso asociado.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    leccion.delete()
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -290,6 +522,11 @@ class PanelAdminView(ContentAdminMixin, TemplateView):
             if user.has_perm(permission)
         ), 'APP.view_modulo')
         return super().dispatch(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['is_primary_admin'] = is_primary_admin(self.request.user)
+        return context
 
 
 class DashboardView(StudentRequiredMixin, TemplateView):

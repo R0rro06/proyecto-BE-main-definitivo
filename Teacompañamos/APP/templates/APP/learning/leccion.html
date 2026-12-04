@@ -9,6 +9,9 @@
     <link rel="stylesheet" href="{% static 'APP/leccion.css' %}">
     <link rel="stylesheet" href="{% static 'APP/learning_controls.css' %}">
     <link rel="stylesheet" href="{% static 'APP/tema.css' %}">
+    {% if leccion.palabra_pictograma %}
+        <script src="{% static 'APP/arasaac.js' %}" defer></script>
+    {% endif %}
 </head>
 <body>
     <header>
@@ -19,6 +22,23 @@
         <h1>Responde la lección</h1>
         <section class="question" aria-labelledby="question-heading">
             <h2 id="question-heading">{{ leccion.pregunta }}</h2>
+
+            {% if leccion.palabra_pictograma %}
+                <figure class="arasaac-support" data-arasaac-word="{{ leccion.palabra_pictograma }}">
+                    <p class="arasaac-status" role="status" aria-live="polite">
+                        Cargando apoyo visual…
+                    </p>
+                    <img class="arasaac-image" alt="" hidden>
+                    <figcaption>
+                        <span>Apoyo visual para «{{ leccion.palabra_pictograma }}».</span>
+                        <small>
+                            Pictogramas: Sergio Palao. Propiedad del Gobierno de Aragón.
+                            Procedencia: <a href="https://arasaac.org/" target="_blank" rel="noopener noreferrer">ARASAAC</a>.
+                            Licencia: CC BY-NC-SA.
+                        </small>
+                    </figcaption>
+                </figure>
+            {% endif %}
 
             {% if respuesta_enviada %}
                 {% if es_correcta %}

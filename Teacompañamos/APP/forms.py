@@ -130,7 +130,14 @@ class LeccionForm(forms.ModelForm):
 
     class Meta:
         model = Leccion
-        fields = ('pregunta', 'es_verdad', 'explicacion', 'modulo')
+        fields = (
+            'pregunta',
+            'es_verdad',
+            'explicacion',
+            'modulo',
+            'palabra_pictograma',
+        )
+
         
 
 class RespuestaLeccionForm(forms.Form):

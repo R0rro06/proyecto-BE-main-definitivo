@@ -29,6 +29,11 @@ class Leccion(models.Model):
     completada = models.IntegerField(default=0)
     modulo = models.ForeignKey('Modulo', models.DO_NOTHING)
 
+    palabra_pictograma = models.CharField(
+        max_length=100,
+        help_text='Palabra clave para buscar el apoyo visual en ARASAAC.',
+    )
+
     class Meta:
         managed = True
         db_table = 'leccion'
