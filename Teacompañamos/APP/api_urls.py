@@ -1,10 +1,13 @@
 """Rutas de la API REST."""
 from django.urls import path
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from . import views
 
 
 urlpatterns = [
+    path('token/', TokenObtainPairView.as_view(), name='api_token_obtain_pair'),
+    path('token/refresh/', TokenRefreshView.as_view(), name='api_token_refresh'),
     path('', views.api_raiz, name='api_raiz'),
     path('modulos/', views.api_modulo_lista, name='api_modulo_lista'),
     path('modulos/<int:pk>/', views.api_modulo_detalle, name='api_modulo_detalle'),
